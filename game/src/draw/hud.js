@@ -1,129 +1,221 @@
-// HUD permainan: skor, jarak, nyawa, kombo, jarak petani, dan tombol sentuh mouse.
-window.KK = window.KK || {};
-KK.draw = KK.draw || {};
+// Kalkun Kabur — the in-play heads-up display: score, distance, hearts
+// and combo, the farmer-distance bar, and the touch buttons.
+(function () {
+  var NS = (window.KK = window.KK || {});
+  NS.draw = NS.draw || {};
+  var S = function () { return NS.draw.shapes; };
 
-KK.draw.hud = (() => {
-  const { colors, goalMeters, pxPerMeter, farmer, score, sprint } = KK.CONFIG;
-  const { oval, poly, box, line, label, star, paint } = KK.draw.shapes;
-
-  const panel = (ctx, x, y, w, h) => box(ctx, x, y, w, h, 18, colors.panel, colors.gold, 3);
-
-  function heart(ctx, x, y, size, full) {
-    ctx.beginPath(); ctx.moveTo(x, y + size);
-    ctx.bezierCurveTo(x - size * 1.7, y - size * 0.1, x - size * 0.8, y - size * 1.35, x, y - size * 0.45);
-    ctx.bezierCurveTo(x + size * 0.8, y - size * 1.35, x + size * 1.7, y - size * 0.1, x, y + size);
-    paint(ctx, full ? colors.danger : '#4a2d28', full ? colors.cream : '#7d5a4c', 3.5);
-    if (full) oval(ctx, x - size * 0.5, y - size * 0.4, size * 0.22, size * 0.16, '#ffd0c8');
+  function buttonsFor(screen) {
+    if (NS.ui && NS.ui.buttons) return NS.ui.buttons(screen) || [];
+    return [];
   }
 
-  function scorePanel(ctx, session, best) {
-    panel(ctx, 16, 14, 286, 104); label(ctx, 'SKOR', 34, 38, 24, colors.cream, 'left');
-    label(ctx, String(session.score), 34, 84, 56, colors.gold, 'left');
-    label(ctx, `TERBAIK ${Math.max(best, session.score)}`, 286, 38, 18, colors.cream, 'right');
+  function forestOf(view) {
+    if (NS.draw.scenery && NS.draw.scenery.forestAt && view && view.run && view.run.runner) {
+      var cfg = NS.config || {};
+      return NS.draw.scenery.forestAt(view.run.runner.x / (cfg.pxPerMetre || 40));
+    }
+    return 0;
   }
 
-  function distancePanel(ctx, session) {
-    const meters = Math.min(goalMeters, Math.floor(session.runner.x / pxPerMeter));
-    const done = meters / goalMeters;
-    panel(ctx, 318, 14, 602, 104); label(ctx, 'JARAK', 342, 46, 24, colors.cream, 'left');
-    label(ctx, `${meters} / ${goalMeters} m`, 619, 48, 46, '#ffffff');
-    label(ctx, meters < KK.CONFIG.forest.from ? 'PETERNAKAN' : 'HUTAN PINUS', 896, 46, 19, colors.ok, 'right');
-    box(ctx, 342, 84, 526, 18, 9, '#2a130a', colors.cream, 2.5);
-    const split = KK.CONFIG.forest.from / goalMeters;
-    if (done > 0.005) {
-      const fill = ctx.createLinearGradient(342, 0, 868, 0);
-      fill.addColorStop(0, '#ffb02e'); fill.addColorStop(split, '#ffd23f');
-      fill.addColorStop(1, '#58c46a'); box(ctx, 344, 86, Math.max(14, 522 * done), 14, 7, fill);
-    }
-    const mark = 344 + 522 * done;
-    oval(ctx, mark, 91, 13, 12, colors.feather, colors.cream, 3);
-    poly(ctx, [[mark + 10, 87], [mark + 21, 92], [mark + 10, 96]], colors.beak);
-    line(ctx, [[889, 105], [889, 72]], colors.cream, 4);
-    poly(ctx, [[891, 72], [914, 80], [891, 89]], colors.ok, colors.ink, 2);
-  }
-
-  function lifePanel(ctx, session) {
-    panel(ctx, 936, 14, 328, 104); label(ctx, 'NYAWA', 954, 40, 22, colors.cream, 'left');
-    for (let i = 0; i < KK.CONFIG.hearts; i++) {
-      const beat = session.hearts === 1 && i === 0 ? 1 + Math.abs(Math.sin(session.time * 7)) * 0.18 : 1;
-      heart(ctx, 1096 + i * 58, 42, 21 * beat, i < session.hearts);
-    }
-    const hot = session.multiplier > 1;
-    label(ctx, 'KOMBO', 954, 91, 22, colors.cream, 'left');
-    label(ctx, `x${session.multiplier}`, 1076, 90, hot ? 42 : 34, hot ? colors.ok : '#ffffff');
-    const filled = session.multiplier >= score.comboMax ? score.comboStep : session.streak % score.comboStep;
-    for (let i = 0; i < score.comboStep; i++) {
-      box(ctx, 1114 + i * 14, 78, 10, 26, 4, i < filled ? colors.gold : '#4a2d28', colors.ink, 2);
-    }
-  }
-
-  function farmerPanel(ctx, session) {
-    const gap = session.runner.shownGap;
-    const room = Math.max(0, Math.min(1, (gap - farmer.catchGap) / (farmer.maxGap - farmer.catchGap)));
-    const close = room < 0.38;
-    panel(ctx, 16, 128, 286, 54);
-    label(ctx, close ? 'PETANI DEKAT!' : 'PETANI', 32, 156, 21, close ? colors.danger : colors.cream, 'left');
-    const x = close ? 214 : 130;
-    const w = close ? 72 : 156;
-    box(ctx, x, 145, w, 20, 10, '#2a130a', colors.cream, 2);
-    if (room > 0.02) box(ctx, x + 2, 147, (w - 4) * room, 16, 8, close ? colors.danger : colors.ok);
-    if (close) {
-      const pulse = 0.35 + Math.abs(Math.sin(session.time * 6)) * 0.3;
-      const edge = ctx.createLinearGradient(0, 0, 190, 0);
-      edge.addColorStop(0, `rgba(255, 40, 20, ${pulse})`); edge.addColorStop(1, 'rgba(255, 40, 20, 0)');
-      ctx.fillStyle = edge; ctx.fillRect(0, 190, 190, 420);
-    }
-  }
-
-  function icon(ctx, id, x, y, muted) {
-    const c = colors.cream;
-    if (id === 'jump') poly(ctx, [[x - 15, y + 9], [x, y - 13], [x + 15, y + 9]], c, colors.ink, 3);
-    if (id === 'duck') poly(ctx, [[x - 15, y - 9], [x, y + 13], [x + 15, y - 9]], c, colors.ink, 3);
-    if (id === 'sprint') {
-      for (const dx of [-11, 7]) poly(ctx, [[x + dx - 8, y - 13], [x + dx + 11, y], [x + dx - 8, y + 13]], c, colors.ink, 3);
-    }
-    if (id === 'pause') for (const dx of [-10, 4]) box(ctx, x + dx, y - 14, 7, 28, 2, c, colors.ink, 2);
-    if (id === 'mute') {
-      poly(ctx, [[x - 18, y - 7], [x - 9, y - 7], [x + 2, y - 16], [x + 2, y + 16], [x - 9, y + 7], [x - 18, y + 7]], c, colors.ink, 2.5);
-      if (muted) {
-        line(ctx, [[x + 8, y - 8], [x + 22, y + 8]], colors.danger, 5);
-        line(ctx, [[x + 22, y - 8], [x + 8, y + 8]], colors.danger, 5);
-      } else {
-        for (const r of [9, 17]) { ctx.beginPath(); ctx.arc(x + 4, y, r, -0.8, 0.8); paint(ctx, null, c, 3.5); }
-      }
-    }
-  }
-
-  // Gambar satu tombol; dipakai juga oleh layar judul, jeda, dan akhir.
-  function button(ctx, b, view, primary = false) {
-    const hover = view.hover === b.id;
-    const fill = primary ? (hover ? '#ffb23d' : '#f1881b') : hover ? 'rgba(130, 68, 30, 0.95)' : colors.panel;
-    box(ctx, b.x, b.y + 5, b.w, b.h, 18, 'rgba(25, 8, 2, 0.5)');
-    box(ctx, b.x, b.y - (hover ? 2 : 0), b.w, b.h, 18, fill, hover ? colors.cream : colors.gold, 3.5);
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2 - (hover ? 2 : 0);
-    if (b.id === 'pause' || b.id === 'mute') {
-      icon(ctx, b.id, cx, cy, view.muted);
-    } else if (b.id === 'jump' || b.id === 'duck' || b.id === 'sprint') {
-      icon(ctx, b.id, b.x + 38, cy, false); label(ctx, b.label, b.x + 118, cy - 10, 27);
-      label(ctx, { jump: 'Spasi / klik', duck: 'S / klik kanan', sprint: 'D / →' }[b.id], b.x + 118, cy + 19, 16, colors.gold);
+  // One heart shape, full (red) or empty (dark outline only).
+  // heart(ctx, pos, full) — pos may be {x, y} or (ctx, x, y, full).
+  function heart(ctx, a, b, c) {
+    var sh = S();
+    var x, y, full;
+    if (typeof a === 'number') { x = a; y = b; full = c; }
+    else { x = a ? a.x : 0; y = a ? a.y : 0; full = b; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.bezierCurveTo(-14, -4, -10, -14, 0, -7);
+    ctx.bezierCurveTo(10, -14, 14, -4, 0, 8);
+    ctx.closePath();
+    if (full) {
+      ctx.fillStyle = '#e23b3b';
+      ctx.fill();
+      ctx.strokeStyle = '#7e1d1d'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.arc(-5, -7, 3, 0, Math.PI * 2); ctx.fill();
     } else {
-      label(ctx, b.label, cx, cy + 1, primary ? 34 : 28);
+      ctx.fillStyle = 'rgba(40,20,20,0.45)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     }
+    ctx.restore();
   }
 
-  function draw(ctx, session, view) {
-    scorePanel(ctx, session, view.best); distancePanel(ctx, session);
-    lifePanel(ctx, session); farmerPanel(ctx, session);
-    for (const b of KK.ui.buttons('playing')) {
-      button(ctx, b, view);
-      const wait = session.runner.sprintCooldown / sprint.cooldown;
+  function panel(ctx, x, y, w, h) {
+    var sh = S();
+    sh.box(ctx, x, y, w, h, 12);
+    sh.paint(ctx, 'rgba(20,12,8,0.45)', 'rgba(255,217,77,0.5)', 2);
+  }
+
+  function draw(ctx, view) {
+    var sh = S();
+    var run = view && view.run;
+    if (!run) return;
+    var cfg = NS.config || {};
+    var clock = (view && view.clock) || 0;
+    var runner = run.runner || {};
+    var metres = Math.floor((runner.x || 0) / (cfg.pxPerMetre || 40));
+    var goal = cfg.goalMetres || 500;
+    var forest = forestOf(view);
+
+    // Score panel, top-left: big gold number plus the best.
+    panel(ctx, 16, 14, 220, 62);
+    sh.label(ctx, String(run.score || 0), 126, 38, 30, '#ffd94d', '#5f3c1d');
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#f3ead2';
+    ctx.fillText('TERBAIK ' + (view.best || 0), 126, 64);
+    ctx.restore();
+
+    // Distance panel, top-centre: metres, a progress bar that changes
+    // colour at the forest line, a turkey marker, and a zone label.
+    panel(ctx, 420, 14, 440, 62);
+    var zone = forest > 0.5 ? 'HUTAN PINUS' : 'PETERNAKAN';
+    ctx.save();
+    ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#f3ead2';
+    ctx.fillText(metres + ' / ' + goal + ' m  •  ' + zone, 640, 34);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    sh.box(ctx, 440, 48, 400, 12, 6); sh.paint(ctx);
+    var prog = Math.max(0, Math.min(1, metres / goal));
+    var barGrad = ctx.createLinearGradient(440, 0, 840, 0);
+    barGrad.addColorStop(0, '#f2b705');
+    barGrad.addColorStop(0.42, '#f2b705');
+    barGrad.addColorStop(0.66, '#3f7a34');
+    barGrad.addColorStop(1, '#2c5c39');
+    ctx.fillStyle = barGrad;
+    if (prog > 0) { sh.box(ctx, 440, 48, 400 * prog, 12, 6); sh.paint(ctx); }
+    // Turkey marker riding on the bar.
+    var mx = 440 + 400 * prog;
+    ctx.fillStyle = '#8a5a30';
+    ctx.beginPath(); ctx.arc(mx, 42, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f2a007';
+    sh.poly(ctx, [[mx + 6, 40], [mx + 12, 42], [mx + 6, 44]]); sh.paint(ctx);
+
+    // Lives panel, top-right-ish: three hearts (the last one pulses when
+    // only one is left), the combo multiplier and ten streak segments.
+    panel(ctx, 880, 14, 240, 62);
+    var hearts = run.hearts !== undefined ? run.hearts : 3;
+    for (var h = 0; h < 3; h++) {
+      var pulse = (hearts === 1 && h === 0) ? 1 + Math.sin(clock * 8) * 0.18 : 1;
+      ctx.save();
+      ctx.translate(908 + h * 36, 40);
+      ctx.scale(pulse, pulse);
+      heart(ctx, { x: 0, y: 0 }, h < hearts);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd94d';
+    ctx.fillText('x' + (run.combo || 1), 1022, 36);
+    ctx.restore();
+    for (var s = 0; s < 10; s++) {
+      ctx.fillStyle = s < ((run.streak || 0) % 10) ? '#ffd94d' : 'rgba(255,255,255,0.18)';
+      ctx.fillRect(1022 + s * 9, 46, 7, 8);
+    }
+
+    // Farmer-distance bar, bottom-centre: turns red and warns when the
+    // farmer is close, with a red edge glow.
+    var gap = runner.gapShown !== undefined ? runner.gapShown : (runner.gap || 300);
+    var maxGap = cfg.farmerMaxGap || 340;
+    var catchGap = cfg.farmerCatchGap || 108;
+    var frac = Math.max(0, Math.min(1, (gap - catchGap) / (maxGap - catchGap)));
+    var close = gap < (catchGap + 60);
+    if (close) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(217,43,43,' + (0.35 + Math.sin(clock * 8) * 0.2).toFixed(3) + ')';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, 1274, 714);
+      ctx.restore();
+    }
+    panel(ctx, 440, 648, 400, 52);
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = close ? '#ff7a6e' : '#f3ead2';
+    ctx.fillText(close ? 'AWAS! PETANI MENDEKAT!' : 'JARAK PETANI', 640, 666);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    sh.box(ctx, 460, 676, 360, 12, 6); sh.paint(ctx);
+    ctx.fillStyle = close ? '#e23b3b' : '#f2b705';
+    if (frac > 0) { sh.box(ctx, 460, 676, 360 * frac, 12, 6); sh.paint(ctx); }
+
+    // Touch buttons from the shared layouts.
+    var btns = buttonsFor(view.screen || 'playing');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.id === 'mute') continue; // mute is drawn on the screens layer corner
+      var hov = view.hover === b.id;
+      var extra = null;
       if (b.id === 'sprint') {
-        if (wait > 0) box(ctx, b.x + 4, b.y + 4, (b.w - 8) * wait, b.h - 8, 14, 'rgba(10, 4, 2, 0.66)');
-        else star(ctx, b.x + b.w - 14, b.y + 4, 13, colors.ok, session.time * 3);
+        if (runner.sprintCd > 0) extra = 'cool';
+        else if (runner.sprintT > 0) extra = 'active';
+        else extra = 'ready';
       }
+      button(ctx, b, hov, extra);
+    }
+    // Mute button, top-right corner.
+    for (var j = 0; j < btns.length; j++) {
+      if (btns[j].id === 'mute') button(ctx, btns[j], view.hover === 'mute');
     }
   }
 
-  return { draw, button, heart };
+  // Paint one button for any screen, with hover lift and highlight, and
+  // icons for jump, duck, sprint, pause and mute. The fourth argument is
+  // an optional sprint state: 'ready' | 'cool' | 'active'.
+  function button(ctx, b, hovered, sprintState) {
+    var sh = S();
+    var lift = hovered ? -4 : 0;
+    var x = b.x, y = b.y + lift, w = b.w, h = b.h;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    sh.box(ctx, x + 2, y + 5, w, h, 12); sh.paint(ctx);
+    var bg = ctx.createLinearGradient(0, y, 0, y + h);
+    if (hovered) { bg.addColorStop(0, '#ffe08a'); bg.addColorStop(1, '#f2b705'); }
+    else { bg.addColorStop(0, '#f7e8c8'); bg.addColorStop(1, '#e0c48f'); }
+    ctx.fillStyle = bg;
+    sh.box(ctx, x, y, w, h, 12); sh.paint(ctx, bg, '#8a6a3a', 2.5);
+    if (hovered) {
+      ctx.strokeStyle = 'rgba(255,217,77,0.9)'; ctx.lineWidth = 3;
+      sh.box(ctx, x - 2, y - 2, w + 4, h + 4, 14); sh.paint(ctx, 'rgba(0,0,0,0)', 'rgba(255,217,77,0.9)', 3);
+    }
+    var cx = x + w / 2, cy = y + h / 2;
+    var ink = '#5f3c1d';
+    if (b.id === 'jump') {
+      ctx.strokeStyle = ink; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 14, cy + 6); ctx.lineTo(cx, cy - 10); ctx.lineTo(cx + 14, cy + 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 12); ctx.stroke();
+    } else if (b.id === 'duck') {
+      ctx.strokeStyle = ink; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 14, cy - 8); ctx.lineTo(cx, cy + 8); ctx.lineTo(cx + 14, cy - 8); ctx.stroke();
+    } else if (b.id === 'sprint') {
+      ctx.fillStyle = ink;
+      sh.poly(ctx, [[cx - 12, cy - 12], [cx + 2, cy - 12], [cx - 4, cy - 1], [cx + 12, cy - 1], [cx - 6, cy + 12], [cx - 1, cy + 1], [cx - 12, cy + 1]]);
+      sh.paint(ctx);
+      if (sprintState === 'ready') {
+        ctx.fillStyle = '#2c7a2e';
+        sh.star(ctx, x + w - 12, y + 12, 9, 4, 5); sh.paint(ctx);
+      } else if (sprintState === 'cool') {
+        ctx.fillStyle = 'rgba(20,12,8,0.55)';
+        sh.box(ctx, x + 3, y + 3, w - 6, h - 6, 9); sh.paint(ctx);
+      }
+    } else if (b.id === 'pause') {
+      ctx.fillStyle = ink;
+      ctx.fillRect(cx - 9, cy - 11, 6, 22);
+      ctx.fillRect(cx + 3, cy - 11, 6, 22);
+    } else if (b.id === 'mute') {
+      ctx.fillStyle = ink;
+      sh.poly(ctx, [[cx - 14, cy - 6], [cx - 6, cy - 6], [cx + 2, cy - 14], [cx + 2, cy + 14], [cx - 6, cy + 6], [cx - 14, cy + 6]]);
+      sh.paint(ctx);
+      ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(cx + 4, cy, 10, -0.9, 0.9); ctx.stroke();
+    } else {
+      sh.label(ctx, b.label || '', cx, cy + 1, Math.min(22, h * 0.42), ink);
+    }
+    ctx.restore();
+  }
+
+  NS.draw.hud = { draw: draw, button: button, heart: heart };
 })();

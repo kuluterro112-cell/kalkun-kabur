@@ -1,47 +1,50 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kalkun Kabur</title>
-  <link rel="icon" href="data:,">
-  <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #3b2a63; }
-    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; user-select: none; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Kalkun Kabur</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #241335; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
 </head>
 <body>
-  <canvas id="game" aria-label="Kalkun Kabur, game lari kalkun">Browser ini tidak mendukung canvas.</canvas>
-
-  <!-- Data dan logika -->
-  <script src="./src/config.js"></script>
-  <script src="./src/random.js"></script>
-  <script src="./src/storage.js"></script>
-  <script src="./src/physics.js"></script>
-  <script src="./src/world.js"></script>
-  <script src="./src/effects.js"></script>
-  <script src="./src/session.js"></script>
-  <script src="./src/ui.js"></script>
-  <script src="./src/input.js"></script>
-  <script src="./src/audio.js"></script>
-  <!-- Gambar canvas -->
-  <script src="./src/draw/shapes.js"></script>
-  <script src="./src/draw/sky.js"></script>
-  <script src="./src/draw/scenery.js"></script>
-  <script src="./src/draw/turkey.js"></script>
-  <script src="./src/draw/farmer.js"></script>
-  <script src="./src/draw/hazards.js"></script>
-  <script src="./src/draw/hud.js"></script>
-  <script src="./src/draw/screens.js"></script>
-  <script src="./src/render.js"></script>
-  <script src="./src/shots.js"></script>
-  <script>
-    // Lewat server lokal, main.js dimuat sebagai module. Chrome menolak module dari file://,
-    // jadi saat index.html dibuka langsung dari disk, berkas yang sama dimuat sebagai script biasa.
-    const boot = document.createElement('script');
-    if (window.location.protocol !== 'file:') boot.type = 'module';
-    boot.src = './src/main.js';
-    document.body.appendChild(boot);
-  </script>
+<canvas id="game"></canvas>
+<noscript><p style="color:#fff;font-family:sans-serif;text-align:center">Kalkun Kabur butuh JavaScript untuk bermain.</p></noscript>
+<!-- No external resources: no images, no audio files, no network requests. -->
+<script src="src/config.js"></script>
+<script src="src/random.js"></script>
+<script src="src/storage.js"></script>
+<script src="src/physics.js"></script>
+<script src="src/world.js"></script>
+<script src="src/effects.js"></script>
+<script src="src/ambience.js"></script>
+<script src="src/difficulty.js"></script>
+<script src="src/session.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/draw/shapes.js"></script>
+<script src="src/draw/sky.js"></script>
+<script src="src/draw/scenery.js"></script>
+<script src="src/draw/turkey.js"></script>
+<script src="src/draw/farmer.js"></script>
+<script src="src/draw/hazards.js"></script>
+<script src="src/draw/hud.js"></script>
+<script src="src/draw/screens.js"></script>
+<script src="src/render.js"></script>
+<script src="src/shots.js"></script>
+<script>
+(function () {
+  // The bootstrap is the last module. Browsers refuse module scripts opened
+  // straight from disk, so load it as a module only when served over HTTP
+  // and as a plain classic script otherwise.
+  var s = document.createElement('script');
+  s.src = 'src/main.js';
+  if (window.location.protocol.indexOf('http') === 0) { s.type = 'module'; }
+  document.body.appendChild(s);
+})();
+</script>
 </body>
 </html>

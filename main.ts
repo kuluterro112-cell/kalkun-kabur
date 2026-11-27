@@ -5,7 +5,7 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 // In the grader the output directory is /output.
 
-import { cpSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -18,16 +18,36 @@ function copyTree(source: string, target: string): void {
   cpSync(source, target, { recursive: true });
 }
 
+function failEarly(message: string): never {
+  throw new Error(message);
+}
+
 function main(): void {
   const gameDir = join(repoRoot, 'game');
   if (!existsSync(join(gameDir, 'index.html'))) {
-    throw new Error('game/index.html is missing; the game cannot be handed in');
+    failEarly('game/index.html is missing; the game cannot be handed in');
+  }
+  // Entrypoint sanity: the bootstrap and its tuning data must be present.
+  for (const needed of ['src/main.js', 'src/config.js', 'src/session.js']) {
+    if (!existsSync(join(gameDir, needed))) {
+      failEarly(`game/${needed} is missing; the game cannot be handed in`);
+    }
   }
   mkdirSync(outDir, { recursive: true });
   copyTree(gameDir, join(outDir, 'game'));
 
   const shotsDir = join(repoRoot, 'screenshots');
-  if (existsSync(shotsDir)) copyTree(shotsDir, join(outDir, 'screenshots'));
+  if (existsSync(shotsDir)) {
+    // Fail early with a clear message if a screenshot breaks the cap, so a
+    // bad take is caught here instead of being refused by the scorer.
+    for (const name of readdirSync(shotsDir)) {
+      const size = statSync(join(shotsDir, name)).size;
+      if (size > 262144) {
+        failEarly(`screenshots/${name} is ${size} bytes, over the 256 KiB cap`);
+      }
+    }
+    copyTree(shotsDir, join(outDir, 'screenshots'));
+  }
 
   // Caps from the scorer's reference/gate.json: text_max_bytes shapes the dossier
   // bytes, while the other caps refuse an entry the scorer would refuse outright

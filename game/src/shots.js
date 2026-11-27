@@ -1,68 +1,111 @@
-// Mode screenshot deterministik: ?shot=start|play|end&seed=N menyusun satu bingkai beku.
-window.KK = window.KK || {};
+(function () {
+  'use strict';
+  // Deterministic frozen frames for screenshots, driven by the page query:
+  // ?shot=start|play|end&seed=N. read() parses the query; build() returns
+  // a frozen view. Any first input on a frozen frame returns to the title.
+  var KK = window.KK = window.KK || {};
 
-KK.shots = (() => {
-  const { view: stage, pxPerMeter, farmer, colors } = KK.CONFIG;
-  const BEST = 2480; // skor terbaik contoh, tidak membaca penyimpanan agar hasil selalu sama
+  var SHOTS = ['start', 'play', 'end'];
+  // The farmer's four short Indonesian taunts, shared with the run rules.
+  var TAUNTS = ['BERHENTI!', 'KALKUNKU!', 'JANGAN LARI!', 'SINI KAU!'];
 
-  function read(search) {
-    const params = new URLSearchParams(search);
-    const shot = params.get('shot');
-    const seed = Math.floor(Number(params.get('seed'))) || 1;
-    return { shot: ['start', 'play', 'end'].includes(shot) ? shot : null, seed: params.has('seed') ? seed : null };
+  function read() {
+    var shot = null;
+    var seed = 1;
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var s = q.get('shot') || q.get('name');
+      if (SHOTS.indexOf(s) >= 0) shot = s;
+      var n = parseInt(q.get('seed') || '1', 10);
+      if (isFinite(n)) seed = n;
+    } catch (e) { /* no query: ordinary title */ }
+    return { shot: shot, seed: seed };
   }
 
-  function runningSession(seed, meters) {
-    const session = KK.session.create(seed);
-    session.runner.x = meters * pxPerMeter; session.world.obstacles = [];
-    session.world.corns = [];
-    return session;
-  }
-
-  // Tengah permainan: petani mengejar, jagung berjejer, oven dan pisau menghadang.
-  function playScene(seed) {
-    const session = runningSession(seed, 119.1);
-    const jitter = KK.random.create(seed + 9);
-    const { runner, effects, world } = session;
-    const at = (x) => runner.x - stage.turkeyX + x;
-    Object.assign(runner, { stride: 40.32, gap: 268, shownGap: 268, speed: 372, sprintCooldown: 0 });
-    Object.assign(session, { time: 3.42, hearts: 2, corn: 34, streak: 14, bestStreak: 14, multiplier: 2, bonus: 520 });
-    session.score = 119 + session.bonus; session.shout = { text: 'KE SINI KAU!', time: 1 };
-    const ovenX = 826 + jitter.range(-12, 12);
-    world.obstacles.push({ type: 'oven', x: at(ovenX), phase: 0.6, hit: false });
-    world.obstacles.push({ type: 'knife', x: at(ovenX + 292), phase: 2.2, hit: false });
-    const corns = [[562, 56], [622, 70], [ovenX - 142, 128], [ovenX - 78, 190], [ovenX, 218], [ovenX + 78, 190], [ovenX + 150, 124], [1262, 34]];
-    corns.forEach(([x, y], i) => world.corns.push({ x: at(x), y, taken: false, phase: i * 0.7 }));
-    for (let i = 0; i < 5; i++) {
-      effects.dust(stage.turkeyX - 34, stage.groundY, 3); effects.dust(stage.turkeyX - runner.gap - 40, stage.groundY, 2);
-      effects.update(0.06, runner.speed);
+  // A mid-run scene at about 119 metres: farmer chasing and shouting, a row
+  // of corn, an oven and a knife ahead, two hearts, combo of two, floating
+  // score labels and dust.
+  function playFrame(seed) {
+    var cfg = KK.config;
+    var run = KK.session.create(seed);
+    run.runner.x = 119 * cfg.pxPerMetre;
+    run.runner.y = 0;
+    run.runner.grounded = true;
+    run.runner.gap = 180;
+    run.runner.gapShown = 180;
+    run.hearts = 2;
+    run.combo = 2;
+    run.streak = 20;
+    run.bestStreak = 20;
+    run.corn = 20;
+    run.bonus = 240;
+    run.score = 119 + 240;
+    run.elapsed = 14;
+    run.shout = TAUNTS[2];
+    run.shoutT = 1.5;
+    run.status = 'running';
+    var ahead = run.runner.x;
+    run.track.obstacles.push(
+      { kind: 'oven', x: ahead + 520, w: 62, hit: false },
+      { kind: 'knife', x: ahead + 830, w: 48, hit: false }
+    );
+    for (var i = 0; i < 5; i++) {
+      run.track.corns.push({ x: ahead + 250 + i * 36, y: 42, taken: false, phase: i * 0.7 });
     }
-    effects.sparkle(stage.turkeyX + 52, stage.groundY - 58); effects.update(0.08, 0);
-    effects.text(stage.turkeyX + 122, stage.groundY - 184, '+20', colors.gold, 36);
-    effects.text(stage.turkeyX + 168, stage.groundY - 304, 'KOMBO x2!', colors.ok, 54);
-    for (const t of effects.texts) t.age = 0.22;
-    return session;
+    run.fx.text(540, 380, '+20', '#ffd94a', 22);
+    run.fx.text(660, 340, '+10', '#ffffff', 18);
+    run.fx.dust(cfg.turkeyX, cfg.groundY - 4);
+    run.fx.dust(cfg.turkeyX - 60, cfg.groundY - 2);
+    return {
+      screen: 'playing', run: run, best: 1250, record: false,
+      clock: 12.0, scroll: run.runner.x - cfg.turkeyX, muted: false, hover: null
+    };
   }
 
-  function endScene(seed) {
-    const session = runningSession(seed, 187.5);
-    Object.assign(session.runner, { gap: farmer.catchGap, shownGap: farmer.catchGap });
-    Object.assign(session, {
-      status: 'caught', time: 5.2, hearts: 0, corn: 52, streak: 0, bestStreak: 23, bonus: 910,
-      reason: 'Hatimu habis, petani menyergapmu!',
-    });
-    session.score = 187 + session.bonus; session.effects.feathers(stage.turkeyX - 50, stage.groundY - 235, 7);
-    session.effects.feathers(stage.turkeyX + 110, stage.groundY - 180, 5); session.effects.update(0.3, 0);
-    return session;
+  // A caught scene at about 187 metres: hearts gone, farmer at the catch
+  // gap, feathers bursting around the turkey.
+  function endFrame(seed) {
+    var cfg = KK.config;
+    var run = KK.session.create(seed);
+    run.runner.x = 187 * cfg.pxPerMetre;
+    run.runner.y = 0;
+    run.runner.grounded = true;
+    run.runner.gap = cfg.farmerCatchGap;
+    run.runner.gapShown = cfg.farmerCatchGap;
+    run.hearts = 0;
+    run.combo = 1;
+    run.streak = 0;
+    run.score = 187 + 310;
+    run.bonus = 310;
+    run.elapsed = 22;
+    run.status = 'caught';
+    run.endReason = 'Petani menangkap kalkun!';
+    run.shout = '';
+    run.shoutT = 0;
+    run.fx.feathers(cfg.turkeyX, cfg.groundY - 60);
+    run.fx.feathers(cfg.turkeyX + 20, cfg.groundY - 80);
+    run.fx.text(cfg.turkeyX, cfg.groundY - 150, 'TERTANGKAP!', '#ff5a4e', 28);
+    return {
+      screen: 'caught', run: run, best: 1250, record: false,
+      clock: 18.0, scroll: run.runner.x - cfg.turkeyX, muted: false, hover: null
+    };
   }
 
-  function build({ shot, seed }) {
-    const base = { best: BEST, record: false, muted: false, hover: null };
-    if (shot === 'start') return { ...base, state: 'title', session: null, time: 1.37, scroll: 188 };
-    const session = shot === 'play' ? playScene(seed || 1) : endScene(seed || 1);
-    const state = shot === 'play' ? 'playing' : 'caught';
-    return { ...base, state, session, time: session.time, scroll: session.runner.x };
+  function build(parsed) {
+    if (!parsed || !parsed.shot) return null;
+    var seed = parsed.seed || 1;
+    if (parsed.shot === 'start') {
+      // Title at a fixed moment, fixed scroll and fixed example best score,
+      // without reading storage so it is always identical.
+      return {
+        screen: 'title', run: null, best: 1250, record: false,
+        clock: 2.5, scroll: 480, muted: false, hover: null
+      };
+    }
+    if (parsed.shot === 'play') return playFrame(seed);
+    if (parsed.shot === 'end') return endFrame(seed);
+    return null;
   }
 
-  return { read, build };
+  KK.shots = { read: read, build: build };
 })();

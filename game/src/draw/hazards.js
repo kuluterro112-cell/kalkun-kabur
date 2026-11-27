@@ -1,141 +1,182 @@
-// Bahaya di jalur (oven, pisau ukir, pagar, jerami, jebakan, lumpur), biji jagung, dan gerbang lolos.
-window.KK = window.KK || {};
-KK.draw = KK.draw || {};
+// Kalkun Kabur — every track object: ovens, knives, fences, hay stacks,
+// traps and mud, plus glowing corn kernels and the finish gate.
+(function () {
+  var NS = (window.KK = window.KK || {});
+  NS.draw = NS.draw || {};
+  var S = function () { return NS.draw.shapes; };
 
-KK.draw.hazards = (() => {
-  const { colors } = KK.CONFIG;
-  const { oval, poly, box, line, limb, paint, glow, vertical, label } = KK.draw.shapes;
-
-  function flame(ctx, x, y, width, height, lean, color) {
-    ctx.beginPath(); ctx.moveTo(x - width, y);
-    ctx.bezierCurveTo(x - width * 1.2, y - height * 0.45, x + lean * 0.3, y - height * 0.5, x + lean, y - height);
-    ctx.bezierCurveTo(x + width * 0.2, y - height * 0.55, x + width * 1.3, y - height * 0.4, x + width, y);
-    paint(ctx, color);
+  function bobOf(ob, time) {
+    if (NS.physics && NS.physics.bobOffset) return NS.physics.bobOffset(ob, time);
+    return (ob && (ob.kind === 'knife' || ob.kind === 'knifeHigh')) ? Math.sin(time * 3 + (ob.x || 0) * 0.01) * 4 : 0;
   }
 
-  function oven(ctx, x, ground, time) {
-    glow(ctx, x, ground - 80, 150, 'rgba(255, 130, 30, 0.5)');
-    for (const [tint, size] of [['#e8351c', 1], ['#ff8a1a', 0.72], ['#ffe14a', 0.42]]) {
-      [-32, -13, 8, 29].forEach((dx, i) => {
-        const wave = Math.sin(time * 13 + i * 2.1 + size * 4);
-        flame(ctx, x + dx, ground - 92, 17 * size, (52 + wave * 13 + (i % 2) * 12) * size, wave * 11, tint);
-      });
+  // draw(ctx, obstacle, screenX, groundY, time). screenX may be a number
+  // or a {x, y} position; groundY defaults to the configured ground line.
+  function draw(ctx, ob, sx, gy, time) {
+    if (!ob) return;
+    var sh = S();
+    var x = typeof sx === 'number' ? sx : (sx && sx.x) || 0;
+    var ground = typeof gy === 'number' ? gy : ((NS.config && NS.config.groundY) || 640);
+    var t = time || 0;
+    var bob = bobOf(ob, t);
+    ctx.save();
+    if (ob.kind === 'oven') {
+      // Steel oven with knobs, a glowing window and three layered flames.
+      var w = ob.w || 62, h = 94;
+      ctx.fillStyle = '#3c3f46';
+      sh.box(ctx, x - w / 2, ground - h, w, h, 6); sh.paint(ctx, '#3c3f46', '#202226', 2);
+      ctx.fillStyle = '#565b66';
+      sh.box(ctx, x - w / 2 + 4, ground - h + 4, w - 8, 18, 4); sh.paint(ctx);
+      for (var k = 0; k < 3; k++) {
+        ctx.fillStyle = '#d94f2b';
+        ctx.beginPath(); ctx.arc(x - 18 + k * 18, ground - h + 13, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      var glowA = 0.55 + Math.sin(t * 6) * 0.2;
+      ctx.fillStyle = 'rgba(255,170,40,' + glowA.toFixed(3) + ')';
+      sh.box(ctx, x - 18, ground - 62, 36, 34, 4); sh.paint(ctx, 'rgba(255,170,40,' + glowA.toFixed(3) + ')', '#7a2e10', 2);
+      ctx.fillStyle = '#7a2e10';
+      ctx.fillRect(x - 18, ground - 46, 36, 3);
+      // Three flames licking from the top vent.
+      var flames = ['#ffdd55', '#ff9a2a', '#e2543e'];
+      for (var f = 0; f < 3; f++) {
+        var fh = 18 + Math.sin(t * 9 + f * 2.1) * 6 + f * 3;
+        ctx.fillStyle = flames[f];
+        ctx.beginPath();
+        ctx.moveTo(x - 16 + f * 13, ground - h);
+        ctx.quadraticCurveTo(x - 10 + f * 13, ground - h - fh, x - 4 + f * 13, ground - h);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#202226';
+      ctx.fillRect(x - w / 2 - 3, ground - 6, w + 6, 6);
+      // Little feet and a chimney on top.
+      ctx.fillRect(x - w / 2 + 4, ground, 8, 5);
+      ctx.fillRect(x + w / 2 - 12, ground, 8, 5);
+      ctx.fillStyle = '#2a2d33';
+      ctx.fillRect(x + w / 2 - 18, ground - h - 12, 12, 12);
+    } else if (ob.kind === 'knife' || ob.kind === 'knifeHigh') {
+      // Spinning carving knife with a white swirl trail, bobbing gently.
+      var cy = ground - (ob.kind === 'knifeHigh' ? 150 : 86) + bob;
+      ctx.save();
+      ctx.translate(x, cy);
+      ctx.rotate(Math.sin(t * 1.6) * 0.5 + t * 0.4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, 34, t * 2, t * 2 + 4.2); ctx.stroke();
+      ctx.fillStyle = '#dfe6ee';
+      sh.poly(ctx, [[-26, -6], [14, -7], [30, 0], [14, 7], [-26, 6]]);
+      sh.paint(ctx, '#dfe6ee', '#8a97a5', 2);
+      ctx.fillStyle = '#5a3a22';
+      sh.box(ctx, -44, -6, 20, 12, 4); sh.paint(ctx, '#5a3a22', '#3a2417', 2);
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath(); ctx.arc(-34, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (ob.kind === 'fence') {
+      // Three pointed pickets with two rails.
+      ctx.fillStyle = '#7a4f28';
+      ctx.fillRect(x - 18, ground - 44, 36, 6);
+      ctx.fillRect(x - 18, ground - 24, 36, 6);
+      for (var p = -1; p <= 1; p++) {
+        var px = x + p * 14;
+        sh.poly(ctx, [[px - 5, ground], [px - 5, ground - 62], [px, ground - 70], [px + 5, ground - 62], [px + 5, ground]]);
+        sh.paint(ctx, '#8a5a30', '#5f3c1d', 1.5);
+      }
+    } else if (ob.kind === 'hay') {
+      // Hay stack with a tunnel through it and a down arrow above.
+      ctx.fillStyle = '#d9a441';
+      sh.oval(ctx, x, ground - 40, 38, 40); sh.paint(ctx, '#d9a441', '#8a6a1e', 2);
+      ctx.strokeStyle = 'rgba(138,106,30,0.8)'; ctx.lineWidth = 2;
+      for (var s = -2; s <= 2; s++) {
+        ctx.beginPath(); ctx.arc(x, ground - 40, 24 + Math.abs(s) * 3, 0.3 + s * 0.3, 1.6 + s * 0.3); ctx.stroke();
+      }
+      // Tunnel opening: dark arch the turkey ducks through.
+      ctx.fillStyle = '#2b1a10';
+      ctx.beginPath(); ctx.arc(x, ground, 22, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.arc(x, ground, 22, Math.PI, 0); ctx.closePath(); ctx.fill();
+      // Down arrow bobbing above the stack.
+      var ay = ground - 108 + Math.sin(t * 4) * 4;
+      ctx.fillStyle = '#ffd94d';
+      sh.poly(ctx, [[x - 8, ay - 10], [x + 8, ay - 10], [x + 8, ay], [x + 14, ay], [x, ay + 14], [x - 14, ay], [x - 8, ay]]);
+      sh.paint(ctx, '#ffd94d', '#8a6a1e', 2);
+    } else if (ob.kind === 'trap') {
+      // A metal jaw with blinking red teeth.
+      var blink = Math.sin(t * 5) > 0 ? 1 : 0.45;
+      ctx.fillStyle = '#565b66';
+      sh.box(ctx, x - 24, ground - 12, 48, 12, 3); sh.paint(ctx, '#565b66', '#202226', 2);
+      ctx.fillStyle = '#8a97a5';
+      sh.poly(ctx, [[x - 26, ground - 10], [x - 34, ground - 30], [x - 18, ground - 10]]);
+      sh.paint(ctx);
+      sh.poly(ctx, [[x + 26, ground - 10], [x + 34, ground - 30], [x + 18, ground - 10]]);
+      sh.paint(ctx);
+      for (var tooth = -2; tooth <= 2; tooth++) {
+        ctx.fillStyle = 'rgba(217,43,43,' + blink + ')';
+        sh.poly(ctx, [[x + tooth * 9 - 4, ground - 12], [x + tooth * 9, ground - 26], [x + tooth * 9 + 4, ground - 12]]);
+        sh.paint(ctx);
+      }
+    } else if (ob.kind === 'mud') {
+      // A brown puddle with rising bubbles.
+      ctx.fillStyle = '#6b4a2a';
+      sh.oval(ctx, x, ground - 4, 78, 9); sh.paint(ctx, '#6b4a2a', '#4a2f1a', 2);
+      ctx.fillStyle = '#8a6238';
+      sh.oval(ctx, x - 20, ground - 5, 34, 5); sh.paint(ctx);
+      for (var b = 0; b < 4; b++) {
+        var by = ground - 6 - ((t * 12 + b * 17) % 10);
+        ctx.fillStyle = 'rgba(220,190,140,0.7)';
+        ctx.beginPath(); ctx.arc(x - 48 + b * 30, by, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
     }
-    limb(ctx, [[x - 34, ground - 8], [x - 38, ground - 1]], '#3a3f4a', 9);
-    limb(ctx, [[x + 34, ground - 8], [x + 38, ground - 1]], '#3a3f4a', 9);
-    const steel = vertical(ctx, ground - 94, ground - 8, [[0, '#8b93a3'], [1, '#3d4250']]);
-    box(ctx, x - 48, ground - 92, 96, 84, 9, steel, colors.ink, 4);
-    box(ctx, x - 53, ground - 98, 106, 13, 5, '#b9c1cd', colors.ink, 3.5);
-    for (const dx of [-30, -10, 10]) oval(ctx, x + dx, ground - 73, 6, 6, colors.cream, colors.ink, 2.5);
-    oval(ctx, x + 31, ground - 73, 6, 6, colors.danger, colors.ink, 2.5);
-    box(ctx, x - 37, ground - 61, 74, 44, 6, '#2b2e38', colors.ink, 3);
-    const heat = 0.8 + Math.sin(time * 17) * 0.2;
-    ctx.globalAlpha = heat;
-    box(ctx, x - 29, ground - 50, 58, 27, 5, vertical(ctx, ground - 50, ground - 23, [[0, '#ffe46b'], [1, '#e2451b']]));
-    ctx.globalAlpha = 1; line(ctx, [[x - 29, ground - 36], [x + 29, ground - 36]], 'rgba(60, 20, 10, 0.6)', 3);
-    limb(ctx, [[x - 24, ground - 56], [x + 24, ground - 56]], '#e5e9ef', 4);
-  }
-
-  function knife(ctx, x, y, time, phase, ground) {
-    oval(ctx, x, ground + 2, 34, 7, 'rgba(30, 10, 5, 0.32)'); glow(ctx, x, y, 80, 'rgba(255, 244, 214, 0.35)');
-    const angle = time * 7 + phase;
-    for (let i = 0; i < 2; i++) {
-      ctx.beginPath(); ctx.arc(x, y, 54 - i * 10, angle + 3.4 + i * Math.PI, angle + 5.1 + i * Math.PI);
-      ctx.lineCap = 'round'; paint(ctx, null, `rgba(255, 255, 255, ${0.75 - i * 0.3})`, 5);
-    }
-    ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
-    ctx.beginPath(); ctx.moveTo(-8, -12); ctx.lineTo(34, -12);
-    ctx.quadraticCurveTo(56, -9, 66, 3); ctx.quadraticCurveTo(34, 17, -8, 11); ctx.closePath();
-    paint(ctx, vertical(ctx, -13, 14, [[0, '#8d9bb0'], [0.45, '#f7fbff'], [1, '#b9c6d8']]), colors.ink, 3.5);
-    line(ctx, [[0, -6], [46, -5]], '#ffffff', 2.5); box(ctx, -15, -13, 10, 26, 3, '#c9ced8', colors.ink, 2.5);
-    box(ctx, -52, -10, 38, 20, 8, '#7a3f1d', colors.ink, 3.5);
-    for (const dx of [-43, -27]) oval(ctx, dx, 0, 3.5, 3.5, colors.gold);
     ctx.restore();
   }
 
-  function fence(ctx, x, ground) {
-    for (const dy of [-52, -24]) box(ctx, x - 36, ground + dy, 72, 11, 3, colors.woodDark, colors.ink, 3);
-    for (const dx of [-24, 0, 24]) {
-      poly(ctx, [[x + dx - 9, ground], [x + dx - 9, ground - 66], [x + dx, ground - 78], [x + dx + 9, ground - 66], [x + dx + 9, ground]], colors.wood, colors.ink, 3.5);
-      line(ctx, [[x + dx - 3, ground - 60], [x + dx - 3, ground - 8]], '#e0a566', 2.5);
-      oval(ctx, x + dx + 2, ground - 46, 2.5, 2.5, colors.ink); oval(ctx, x + dx + 2, ground - 18, 2.5, 2.5, colors.ink);
+  // A glowing bobbing golden corn kernel. pos may be {x, y} or (ctx, x, y, time).
+  function corn(ctx, a, b, c) {
+    var sh = S();
+    var x, y, time;
+    if (typeof a === 'number') { x = a; y = b; time = c || 0; }
+    else { x = a ? a.x : 0; y = a ? a.y : 0; time = b || 0; }
+    var bob = Math.sin(time * 3 + (x || 0) * 0.02) * 4;
+    var gy = y + bob;
+    var g = ctx.createRadialGradient(x, gy, 1, x, gy, 22);
+    g.addColorStop(0, 'rgba(255,220,90,0.7)');
+    g.addColorStop(1, 'rgba(255,220,90,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 22, gy - 22, 44, 44);
+    ctx.fillStyle = '#ffd94d';
+    sh.oval(ctx, x, gy, 9, 13, 0.15); sh.paint(ctx, '#ffd94d', '#b8860b', 2);
+    ctx.fillStyle = '#f2b705';
+    ctx.beginPath(); ctx.arc(x - 3, gy - 4, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 3, gy + 2, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3f7a34';
+    sh.poly(ctx, [[x, gy - 12], [x - 4, gy - 20], [x + 4, gy - 20]]);
+    sh.paint(ctx);
+  }
+
+  // The finish gate: two posts, fluttering flags, and a board reading
+  // the escape word.
+  function finishGate(ctx, sx, gy, time) {
+    var sh = S();
+    var x = typeof sx === 'number' ? sx : (sx && sx.x) || 0;
+    var ground = typeof gy === 'number' ? gy : ((NS.config && NS.config.groundY) || 640);
+    var t = time || 0;
+    ctx.save();
+    ctx.fillStyle = '#7a4f28';
+    ctx.fillRect(x - 96, ground - 150, 10, 150);
+    ctx.fillRect(x + 86, ground - 150, 10, 150);
+    ctx.fillStyle = '#f7e8c8';
+    sh.box(ctx, x - 86, ground - 146, 172, 44, 8); sh.paint(ctx, '#f7e8c8', '#8a6a3a', 3);
+    sh.label(ctx, 'BEBAS!', x, ground - 124, 26, '#b03a2e');
+    // A row of small flags fluttering on a line between the posts.
+    ctx.strokeStyle = '#5f3c1d'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 91, ground - 150); ctx.lineTo(x + 91, ground - 150); ctx.stroke();
+    var cols = ['#d94f2b', '#ffd94d', '#3f7a34', '#3a6fd9', '#e2701d'];
+    for (var i = 0; i < 9; i++) {
+      var fx = x - 80 + i * 20;
+      var flutter = Math.sin(t * 6 + i * 1.3) * 4;
+      ctx.fillStyle = cols[i % cols.length];
+      sh.poly(ctx, [[fx, ground - 150], [fx + 14, ground - 150], [fx + 7 + flutter, ground - 134]]);
+      sh.paint(ctx);
     }
+    ctx.restore();
   }
 
-  function straw(ctx, x, y, w, h, seed) {
-    for (let i = 0; i < 26; i++) {
-      const px = x + ((i * 47 + seed) % w);
-      const py = y + ((i * 29 + seed * 3) % h);
-      line(ctx, [[px, py], [px + 11, py - 4 + (i % 3) * 4]], i % 2 ? '#ffdc72' : colors.hayDark, 2);
-    }
-  }
-
-  // Tumpukan jerami berlubang: bisa dilompati atau diselip lewat terowongannya.
-  function hay(ctx, x, ground) {
-    const bale = (bx, by, w, h) => {
-      box(ctx, bx, by, w, h, 10, colors.hay, colors.ink, 3.5); straw(ctx, bx + 4, by + 8, w - 16, h - 14, Math.round(w));
-    };
-    box(ctx, x - 44, ground - 64, 88, 64, 4, 'rgba(70, 36, 8, 0.45)'); bale(x - 70, ground - 62, 30, 62);
-    bale(x + 40, ground - 62, 30, 62); bale(x - 66, ground - 104, 132, 44);
-    for (const dx of [-30, 30]) line(ctx, [[x + dx, ground - 102], [x + dx, ground - 62]], colors.shirt, 5);
-    oval(ctx, x, ground - 110, 34, 11, colors.hay, colors.ink, 3);
-    poly(ctx, [[x - 13, ground - 40], [x + 13, ground - 40], [x, ground - 20]], colors.cream, colors.ink, 3);
-    label(ctx, '↓', x, ground - 33, 17, colors.ink, 'center', 0);
-  }
-
-  function trap(ctx, x, ground, time) {
-    oval(ctx, x, ground - 3, 36, 8, '#555b66', colors.ink, 3);
-    for (const side of [-1, 1]) {
-      const points = [[x + side * 33, ground - 5]];
-      for (let i = 0; i <= 4; i++) {
-        points.push([x + side * (31 - i * 6), ground - 14 - i * 4], [x + side * (24 - i * 6), ground - 12 - i * 3]);
-      }
-      points.push([x + side * 3, ground - 6]); poly(ctx, points, '#c3cbd6', colors.ink, 2.5);
-    }
-    oval(ctx, x, ground - 7, 8, 5, Math.sin(time * 8) > 0 ? colors.danger : '#8d2017', colors.ink, 2);
-    for (let i = 0; i < 4; i++) oval(ctx, x + 40 + i * 10, ground - 2, 7, 4, null, '#9aa3b0', 3);
-  }
-
-  function mud(ctx, x, ground, time) {
-    oval(ctx, x, ground + 7, 88, 17, '#4a2b16', colors.ink, 3); oval(ctx, x - 8, ground + 5, 70, 11, '#6b4122');
-    oval(ctx, x - 34, ground + 2, 22, 3.5, 'rgba(255, 220, 170, 0.5)');
-    for (let i = 0; i < 4; i++) {
-      const grow = (time * 1.3 + i * 0.27) % 1;
-      oval(ctx, x - 48 + i * 32, ground + 5 - grow * 7, 3 + grow * 6, 3 + grow * 5, '#8a5a30', colors.ink, 1.5);
-    }
-  }
-
-  function corn(ctx, x, y, time, phase) {
-    const bob = Math.sin(time * 5 + phase) * 4;
-    glow(ctx, x, y + bob, 30, 'rgba(255, 232, 100, 0.6)'); ctx.save();
-    ctx.translate(x, y + bob); ctx.rotate(Math.sin(time * 3 + phase) * 0.25); ctx.beginPath();
-    ctx.moveTo(0, 17); ctx.bezierCurveTo(-9, 12, -17, -8, -9, -14); ctx.quadraticCurveTo(0, -20, 9, -14);
-    ctx.bezierCurveTo(17, -8, 9, 12, 0, 17); paint(ctx, colors.gold, colors.ink, 3); oval(ctx, 0, 10, 4, 6, colors.cream);
-    oval(ctx, -5, -8, 3, 5, '#fff8c4', null, 0, 0.5); ctx.restore();
-  }
-
-  function finishGate(ctx, x, ground, time) {
-    for (const side of [-1, 1]) box(ctx, x + side * 120 - 14, ground - 270, 28, 270, 6, colors.wood, colors.ink, 4);
-    for (let i = 0; i < 10; i++) {
-      const fx = x - 118 + i * 24;
-      const flutter = Math.sin(time * 6 + i) * 5;
-      poly(ctx, [[fx, ground - 208], [fx + 22, ground - 208], [fx + 11, ground - 180 + flutter]], i % 2 ? colors.gold : colors.ok, colors.ink, 2);
-    }
-    box(ctx, x - 158, ground - 290, 316, 80, 12, colors.cream, colors.ink, 5);
-    label(ctx, 'LOLOS!', x, ground - 250, 58, colors.ok);
-  }
-
-  function draw(ctx, obstacle, x, ground, time) {
-    if (obstacle.type === 'oven') oven(ctx, x, ground, time + obstacle.phase);
-    else if (obstacle.type === 'fence') fence(ctx, x, ground);
-    else if (obstacle.type === 'hay') hay(ctx, x, ground);
-    else if (obstacle.type === 'trap') trap(ctx, x, ground, time);
-    else if (obstacle.type === 'mud') mud(ctx, x, ground, time);
-    else {
-      const area = KK.physics.hazardBox(obstacle, time);
-      knife(ctx, x, ground - (area.low + area.high) / 2, time, obstacle.phase, ground);
-    }
-  }
-
-  return { draw, corn, finishGate };
+  NS.draw.hazards = { draw: draw, corn: corn, finishGate: finishGate };
 })();

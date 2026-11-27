@@ -1,133 +1,257 @@
-// Aturan satu larian: hati, jagung, kombo, skor, teriakan petani, tertangkap atau lolos.
-window.KK = window.KK || {};
+// Kalkun Kabur — one run's rules.
+// Owns everything about a single run: the track, the runner, the effects,
+// the ambience, the hearts, the score and the combo. One fixed step moves
+// the runner, grows the track, checks hazards, collects corn, moves the
+// farmer, handles his shouts, raises dust, recomputes the score and checks
+// for the end. After the run ends, settle() keeps only time and effects
+// moving behind the end screen.
+(function () {
+  var KK = (window.KK = window.KK || {});
 
-KK.session = (() => {
-  const { CONFIG, physics, world: terrain } = KK;
-  const { view, colors, score: points, speed, farmer, goalMeters } = CONFIG;
-  const SHOUTS = ['BERHENTI!', 'KALKUNKU!', 'JANGAN KABUR!', 'KE SINI KAU!'];
+  function cfg() { return KK.config; }
 
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  // Four short Indonesian taunts the farmer shouts while chasing.
+  var SHOUTS = [
+    "Berhenti, kalkunku!",
+    "Kalkunku, kembali!",
+    "Jangan lari!",
+    "Sini, kalkun!"
+  ];
+
+  // Names shown in the floating label when a hazard is hit.
+  var HAZARD_NAMES = {
+    fence: "Pagar!",
+    trap: "Jebakan!",
+    oven: "Oven panas!",
+    hay: "Jerami!",
+    knife: "Pisau!",
+    knifeHigh: "Pisau!",
+    mud: "Lumpur!"
+  };
+
+  // Forest amount 0..1 for the ambience: farm below 210 m, full forest
+  // from 330 m, blending in between.
+  function forestAmount(metres) {
+    return clamp((metres - cfg().forestStart) / (cfg().forestEnd - cfg().forestStart), 0, 1);
+  }
+
+  // Create one run from a seed: a fresh track, runner and effects, plus
+  // two more random sources — one for effects, one for run events — and
+  // an ambience layer of its own.
   function create(seed) {
-    const world = terrain.create(KK.random.create(seed));
-    terrain.extend(world, 1700);
+    var c = cfg();
+    var trackRng = KK.random.create(seed);
+    var fxRng = KK.random.create(seed + 1009);
+    var runRng = KK.random.create(seed + 2003);
+    var ambience = null;
+    if (KK.ambience) ambience = KK.ambience.create(KK.random.create(seed + 3001));
     return {
-      seed, world, status: 'running', time: 0, reason: '',
-      runner: physics.createRunner(),
-      effects: KK.effects.create(KK.random.create(seed + 101)),
-      rng: KK.random.create(seed + 202),
-      hearts: CONFIG.hearts, bonus: 0, score: 0, corn: 0, streak: 0, bestStreak: 0, multiplier: 1,
-      shout: null, nextShout: 3.5, hurtTime: 0,
+      seed: seed,
+      track: KK.world.create(trackRng),
+      status: "running",
+      elapsed: 0,
+      endReason: "",
+      runner: KK.physics.createRunner(),
+      fx: KK.effects.create(fxRng),
+      ambience: ambience,
+      rng: runRng,
+      hearts: c.hearts,
+      bonus: 0,
+      score: 0,
+      corn: 0,
+      streak: 0,
+      bestStreak: 0,
+      combo: 1,
+      shout: "",
+      shoutT: 2.5 + runRng.next() * 1.5,
+      hurtT: 0
     };
   }
 
-  const screenX = (session, worldX) => worldX - session.runner.x + view.turkeyX;
-  const screenY = (height) => view.groundY - height;
-
-  function shout(session, events) {
-    session.shout = { text: session.rng.pick(SHOUTS), time: 1.5 }; session.nextShout = session.rng.range(4, 7.5);
-    events.push('shout');
+  // Convert a track position to a screen position from the runner's
+  // position and the turkey's fixed screen spot.
+  function screenX(run, trackX) {
+    return cfg().turkeyX + (trackX - run.runner.x);
   }
 
-  function hurt(session, hazard, events) {
-    const { runner, effects } = session;
-    hazard.hit = true; physics.crash(runner);
-    session.hearts -= 1; session.streak = 0;
-    session.multiplier = 1; session.hurtTime = 0.5;
-    effects.shake = CONFIG.crash.shake; effects.feathers(view.turkeyX, screenY(runner.y + 55), 22);
-    effects.text(view.turkeyX + 60, screenY(runner.y + 170), `ADUH! ${CONFIG.hazards[hazard.type].label}`, colors.danger, 40);
-    events.push('crash'); shout(session, events);
+  // After the run ends, keep time and effects moving behind the end screen.
+  function settle(run, dt) {
+    run.elapsed += dt;
+    run.fx.update(dt);
+    if (run.ambience) {
+      run.ambience.update(dt, forestAmount(KK.physics.meters(run.runner.x)), run.runner.speed);
+    }
   }
 
-  function checkHazards(session, events) {
-    const { runner } = session;
-    const box = physics.turkeyBox(runner);
+  // One fixed step of a run. Returns every event that happened, including
+  // the movement events passed through from the physics step.
+  function update(run, input, dt) {
+    var c = cfg();
+    var phys = KK.physics;
+    var runner = run.runner;
+    var events = [];
+    if (run.status !== "running") return events;
+
+    var prevMetres = phys.meters(runner.x);
+    var groundY = c.groundY;
+
+    // Mud check first: the runner is in mud when its box overlaps a mud
+    // patch, and mud slows it for the step that follows.
     runner.inMud = false;
-    for (const hazard of session.world.obstacles) {
-      if (!physics.overlaps(box, physics.hazardBox(hazard, session.time))) continue;
-      if (hazard.type === 'mud') {
+    var near = nearby(run, runner.x);
+    var i, ob;
+    for (i = 0; i < near.length; i++) {
+      ob = near[i];
+      if (ob.kind === "mud" && phys.overlaps(phys.turkeyBox(runner, 0), phys.hazardBox(ob, run.elapsed))) {
         runner.inMud = true;
-        if (!hazard.hit) {
-          session.effects.text(view.turkeyX + 50, screenY(150), 'LENGKET!', colors.cream, 36); events.push('mud');
+        if (!ob.hit) {
+          ob.hit = true;
+          events.push("mud");
+          run.fx.text(screenX(run, ob.x + ob.w / 2), groundY - 130, "Lumpur!", "#c98a4b", 20);
         }
-        hazard.hit = true;
-      } else if (!hazard.hit && runner.invulnerable <= 0) {
-        hurt(session, hazard, events);
       }
     }
-  }
 
-  function collectCorn(session, events) {
-    const { runner, effects } = session;
-    const box = physics.turkeyBox(runner, CONFIG.turkey.pickupReach);
-    for (const corn of session.world.corns) {
-      if (corn.taken || corn.x < box.left || corn.x > box.right || corn.y < box.low || corn.y > box.high) continue;
-      corn.taken = true; session.corn += 1;
-      session.streak += 1; session.bestStreak = Math.max(session.bestStreak, session.streak);
-      const multiplier = Math.min(points.comboMax, 1 + Math.floor(session.streak / points.comboStep));
-      if (multiplier > session.multiplier) {
-        effects.text(view.turkeyX + 170, screenY(runner.y + 230), `KOMBO x${multiplier}!`, colors.ok, 54);
-        events.push('combo');
+    // Advance the runner and pass its movement events straight through.
+    var moved = phys.step(runner, input, dt);
+    for (i = 0; i < moved.length; i++) events.push(moved[i]);
+    run.elapsed += dt;
+    if (run.hurtT > 0) run.hurtT -= dt;
+
+    // Grow the track ahead of the turkey.
+    KK.world.extend(run.track, runner.x + 1600);
+
+    // Hazard checks: the turkey box against every nearby hazard box.
+    // Recompute the nearby list after the step, since the turkey moved.
+    near = nearby(run, runner.x);
+    var tbox = phys.turkeyBox(runner, 0);
+    for (i = 0; i < near.length; i++) {
+      ob = near[i];
+      if (ob.kind === "mud" || ob.hit) continue;
+      if (runner.invulnT > 0) continue;
+      if (!phys.overlaps(tbox, phys.hazardBox(ob, run.elapsed))) continue;
+      ob.hit = true;
+      phys.crash(runner);
+      run.hearts -= 1;
+      run.streak = 0;
+      run.combo = 1;
+      run.hurtT = 0.5;
+      run.fx.shake = 14;
+      run.fx.feathers(cfg().turkeyX, groundY - 70);
+      run.fx.text(cfg().turkeyX, groundY - 150, HAZARD_NAMES[ob.kind] || "Aduh!", "#ff6b5e", 26);
+      run.shout = run.rng.pick(SHOUTS);
+      run.shoutT = 2.5 + run.rng.next() * 2;
+      events.push("crash");
+    }
+
+    // Corn pickup: kernels inside the slightly grown turkey box are taken.
+    var pbox = phys.turkeyBox(runner, c.pickupGrow);
+    var corns = run.track.corns;
+    for (i = 0; i < corns.length; i++) {
+      var k = corns[i];
+      if (k.taken) continue;
+      if (Math.abs(k.x - runner.x) > 120) continue;
+      // Corn height is above the ground; the box test uses the same frame.
+      var kbox = { x: k.x - 10, y: k.y - 10, w: 20, h: 20 };
+      if (!phys.overlaps(pbox, kbox)) continue;
+      k.taken = true;
+      run.corn += 1;
+      run.streak += 1;
+      if (run.streak > run.bestStreak) run.bestStreak = run.streak;
+      if (run.streak % c.comboStep === 0 && run.combo < c.comboMax) {
+        run.combo += 1;
+        events.push("combo");
+        run.fx.text(cfg().turkeyX, groundY - 180, "Combo x" + run.combo, "#ffd94d", 26);
       }
-      session.multiplier = multiplier; session.bonus += points.corn * multiplier;
-      runner.boost = Math.min(speed.boostMax, runner.boost + speed.boostPerCorn);
-      runner.gap = Math.min(farmer.maxGap, runner.gap + farmer.cornGain);
-      effects.sparkle(screenX(session, corn.x), screenY(corn.y));
-      effects.text(screenX(session, corn.x) + 12, screenY(corn.y) - 30, `+${points.corn * multiplier}`, colors.gold, 32);
-      events.push('pickup');
+      var value = c.cornScore * run.combo;
+      run.bonus += value;
+      runner.boost = Math.min(c.cornBoostCap, runner.boost + c.cornBoost);
+      runner.gap = Math.min(c.farmerMaxGap, runner.gap + 6);
+      run.fx.sparkle(screenX(run, k.x), groundY - k.y);
+      run.fx.text(screenX(run, k.x), groundY - k.y - 24, "+" + value, "#ffd94d", 18);
+      events.push("pickup");
     }
-  }
 
-  function farmerVoice(session, events, dt) {
-    if (session.shout) { session.shout.time -= dt; if (session.shout.time <= 0) session.shout = null; }
-    session.nextShout -= dt;
-    if (session.nextShout <= 0) shout(session, events);
-  }
+    // The farmer gap moves each step, then the catch is checked.
+    phys.updateFarmer(runner, dt);
 
-  function raiseDust(session, events) {
-    const { runner, effects } = session;
-    if (events.includes('step')) {
-      effects.dust(view.turkeyX - 26, view.groundY, 3); effects.dust(view.turkeyX - runner.shownGap - 30, view.groundY, 2);
+    // The farmer shouts a taunt every few seconds at random.
+    run.shoutT -= dt;
+    if (run.shoutT <= 0) {
+      run.shout = run.rng.pick(SHOUTS);
+      run.shoutT = 2.5 + run.rng.next() * 2.5;
+      events.push("shout");
     }
-    if (events.includes('land') || events.includes('jump')) effects.dust(view.turkeyX, view.groundY, 10);
-    if (events.includes('doublejump')) effects.feathers(view.turkeyX - 10, screenY(runner.y + 30), 7);
-    if (events.includes('sprint')) effects.dust(view.turkeyX - 40, view.groundY, 18);
-    if (runner.ducking || runner.sprintTime > 0) effects.dust(view.turkeyX - 55, screenY(runner.y), 1);
-  }
 
-  function finish(session, status, reason, events) {
-    session.status = status; session.reason = reason;
-    session.shout = null; events.push(status === 'escaped' ? 'win' : 'lose');
-  }
-
-  function checkEnd(session, events) {
-    const { runner } = session;
-    if (session.hearts <= 0 || physics.farmerTouches(runner)) {
-      runner.shownGap = farmer.catchGap;
-      finish(session, 'caught', session.hearts <= 0 ? 'Hatimu habis, petani menyergapmu!' : 'Petani berhasil menyentuhmu!', events);
-    } else if (physics.meters(runner) >= goalMeters) {
-      session.bonus += points.escapeBonus + session.hearts * points.heartBonus;
-      session.score = goalMeters * points.perMeter + session.bonus; session.effects.confetti(170);
-      finish(session, 'escaped', 'Kamu bebas! Thanksgiving tanpa kalkun.', events);
+    // Dust rises on steps, landings, jumps, double jumps (with feathers),
+    // sprints, and while ducking at speed.
+    var feetY = groundY - 6;
+    if (moved.indexOf("step") !== -1) run.fx.dust(cfg().turkeyX - 10, feetY);
+    if (moved.indexOf("land") !== -1) run.fx.dust(cfg().turkeyX, feetY);
+    if (moved.indexOf("jump") !== -1) run.fx.dust(cfg().turkeyX - 10, feetY);
+    if (moved.indexOf("double") !== -1) {
+      run.fx.dust(cfg().turkeyX - 10, feetY);
+      run.fx.feathers(cfg().turkeyX, groundY - 60);
     }
-  }
+    if (moved.indexOf("sprint") !== -1) run.fx.dust(cfg().turkeyX - 20, feetY);
+    if (runner.ducking && runner.grounded && runner.speed > 200) {
+      if (run.rng.next() < 0.25) run.fx.dust(cfg().turkeyX - 16, feetY);
+    }
 
-  function update(session, input, dt) {
-    if (session.status !== 'running') return [];
-    const { runner } = session;
-    session.time += dt; session.hurtTime = Math.max(0, session.hurtTime - dt);
-    const events = physics.step(runner, input, dt);
-    terrain.extend(session.world, runner.x + 1700); checkHazards(session, events);
-    collectCorn(session, events); physics.updateFarmer(runner, dt);
-    farmerVoice(session, events, dt); raiseDust(session, events);
-    session.score = Math.floor(physics.meters(runner)) * points.perMeter + session.bonus; checkEnd(session, events);
-    session.effects.update(dt, runner.speed); terrain.prune(session.world, runner.x - 800);
+    // Score is whole metres run plus bonus.
+    var metres = phys.meters(runner.x);
+    run.score = Math.floor(metres) * c.metreScore + run.bonus;
+
+    // A whole hundred metres crossed: show the milestone as floating text.
+    if (KK.difficulty && Math.floor(metres / 100) > Math.floor(prevMetres / 100)) {
+      var label = KK.difficulty.milestone(metres);
+      if (label) run.fx.text(cfg().turkeyX, groundY - 210, label, "#7be495", 30);
+    }
+
+    // The end: hearts gone, or the farmer grabbing the turkey, ends caught.
+    if (run.hearts <= 0 || phys.farmerTouches(runner)) {
+      runner.gap = c.farmerCatchGap;
+      run.status = "caught";
+      run.endReason = run.hearts <= 0 ? "Hati habis!" : "Petani menangkapmu!";
+      run.fx.feathers(cfg().turkeyX, groundY - 70);
+      events.push("lose");
+    } else if (runner.x >= KK.world.finishX()) {
+      // Reaching 500 metres: escape bonus plus a bonus per heart left.
+      run.bonus += c.escapeBonus + c.heartBonus * run.hearts;
+      run.score = Math.floor(metres) * c.metreScore + run.bonus;
+      run.status = "escaped";
+      run.endReason = "Kamu bebas!";
+      run.fx.confetti(cfg().turkeyX + 300, 0);
+      run.fx.text(cfg().turkeyX, groundY - 210, "BEBAS!", "#7be495", 40);
+      events.push("win");
+    }
+
+    // Age the effects and the ambience, then prune the track behind.
+    run.fx.update(dt);
+    if (run.ambience) {
+      run.ambience.update(dt, forestAmount(metres), runner.speed);
+    }
+    KK.world.prune(run.track, runner.x - 420);
+
     return events;
   }
 
-  // Setelah larian selesai, efek tetap bergerak di belakang layar akhir.
-  function settle(session, dt) {
-    session.time += dt; session.hurtTime = Math.max(0, session.hurtTime - dt);
-    session.effects.update(dt, 0);
+  // Obstacles near a track position (a few hundred pixels either way).
+  function nearby(run, x) {
+    var out = [];
+    var obs = run.track.obstacles;
+    for (var i = 0; i < obs.length; i++) {
+      if (obs[i].x > x - 260 && obs[i].x < x + 260) out.push(obs[i]);
+    }
+    return out;
   }
 
-  return { create, update, settle, screenX };
+  KK.session = {
+    create: create,
+    update: update,
+    settle: settle,
+    screenX: screenX
+  };
 })();

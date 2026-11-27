@@ -1,116 +1,163 @@
-// Kalkun gemuk: ekor mengembang, sayap mengepak, pial merah, kaki oranye.
-window.KK = window.KK || {};
-KK.draw = KK.draw || {};
+// Kalkun Kabur — the turkey: a fat cartoon bird with a fanned tail,
+// a flapping wing, a red wattle and orange legs. Two body shapes:
+// upright running and a long low duck.
+(function () {
+  var NS = (window.KK = window.KK || {});
+  NS.draw = NS.draw || {};
+  var S = function () { return NS.draw.shapes; };
 
-KK.draw.turkey = (() => {
-  const { colors } = KK.CONFIG;
-  const { oval, poly, limb, line, paint, star } = KK.draw.shapes;
-  const RUN = { body: [-4, -62, 52, 44], head: [56, -124], tail: [-36, -68, 1], neck: [26, -72] };
-  const DUCK = { body: [-6, -31, 60, 27], head: [68, -44], tail: [-48, -32, 0.62], neck: [32, -32] };
+  // draw(ctx, groundPos, pose, scale) — groundPos may be {x, y} or, for
+  // callers that pass coordinates, (ctx, x, y, pose, scale).
+  function draw(ctx, a, b, c, d) {
+    var gx, gy, pose, scale;
+    if (typeof a === 'number') { gx = a; gy = b; pose = c || {}; scale = d || 1; }
+    else { gx = a ? a.x : 0; gy = a ? a.y : 0; pose = b || {}; scale = c || 1; }
+    var sh = S();
+    var stride = pose.stride || 0;
+    var time = pose.time || 0;
+    var ducking = !!pose.ducking;
+    var airborne = !!pose.airborne;
+    var tilt = pose.tilt || 0;
+    var flapT = pose.flap || 0;
 
-  function leg(ctx, hipX, hipY, swing, lift, sliding) {
-    const footX = sliding ? hipX + 46 : hipX + swing * 30;
-    const footY = sliding ? -5 : -4 - lift * 22;
-    const knee = [(hipX + footX) / 2 - 9, (hipY + footY) / 2 + 3];
-    limb(ctx, [[hipX, hipY], knee, [footX, footY]], colors.leg, 7);
-    for (const [dx, dy] of [[17, 3], [13, -5], [-9, 3]]) limb(ctx, [[footX, footY], [footX + dx, footY + dy]], colors.leg, 4);
-  }
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(tilt);
+    ctx.scale(scale, scale);
+    if (ducking) ctx.scale(1.25, 0.82);
 
-  function tail(ctx, [x, y, size], sway) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(size < 1 ? 1.05 : 1, size);
-    for (let i = 0; i < 9; i++) {
-      const angle = -1.72 - i * 0.245 + sway * (i % 2 ? 1 : -1) * 0.5;
-      ctx.save(); ctx.rotate(angle); oval(ctx, 48, 0, 42, 15, i % 2 ? colors.feather : colors.featherDark, colors.ink, 3);
-      oval(ctx, 73, 0, 15, 12, colors.tip, colors.ink, 2); oval(ctx, 62, 0, 6, 11, colors.wattle);
-      line(ctx, [[12, 0], [54, 0]], colors.featherLight, 3); ctx.restore();
+    var legSwing = Math.sin(stride) * (airborne ? 0.4 : 1);
+    var lift = airborne ? 10 : Math.max(0, Math.sin(stride * 2)) * 3;
+
+    // Tail first, so the body overlaps its base: nine fanned feathers.
+    var tailSway = Math.sin(time * 2.2) * 0.06;
+    for (var f = -4; f <= 4; f++) {
+      var ang = f * 0.22 + tailSway - Math.PI / 2 + (ducking ? 0.55 : 0);
+      var len = 62 - Math.abs(f) * 5;
+      var fx = Math.cos(ang) * len * 0.55;
+      var fy = -38 + Math.sin(ang) * len * 0.55;
+      ctx.save();
+      ctx.translate(-14, -34);
+      ctx.rotate(ang + Math.PI / 2);
+      ctx.fillStyle = f % 2 === 0 ? '#6b4423' : '#7d5230';
+      sh.oval(ctx, 0, -len / 2, 9, len / 2);
+      sh.paint(ctx);
+      ctx.fillStyle = '#f3e3c0';
+      sh.oval(ctx, 0, -len + 8, 6, 8);
+      sh.paint(ctx);
+      ctx.restore();
     }
-    ctx.restore();
-  }
 
-  function body(ctx, [x, y, rx, ry]) {
-    const shade = ctx.createRadialGradient(x + 14, y - ry * 0.5, 6, x, y, rx * 1.25);
-    shade.addColorStop(0, colors.featherLight); shade.addColorStop(0.55, colors.feather);
-    shade.addColorStop(1, colors.featherDark); oval(ctx, x, y, rx, ry, shade, colors.ink, 4);
-    for (let row = 0; row < 3; row++) {
-      for (let i = 0; i < 4 - (row % 2); i++) {
-        ctx.beginPath();
-        ctx.arc(x - rx * 0.45 + i * rx * 0.3 + (row % 2) * 8, y - ry * 0.28 + row * ry * 0.34, rx * 0.13, 0.15, Math.PI - 0.15);
-        paint(ctx, null, 'rgba(255, 214, 150, 0.55)', 2.5);
-      }
-    }
-  }
-
-  function wing(ctx, [x, y, , ry], angle) {
-    ctx.save(); ctx.translate(x + 15, y - ry * 0.25); ctx.rotate(angle);
-    ctx.scale(1, ry / 44); ctx.beginPath(); ctx.moveTo(8, -10);
-    ctx.quadraticCurveTo(-30, -24, -62, 2); ctx.quadraticCurveTo(-46, 4, -52, 18); ctx.quadraticCurveTo(-34, 14, -36, 29);
-    ctx.quadraticCurveTo(-18, 20, -14, 30); ctx.quadraticCurveTo(14, 20, 8, -10);
-    paint(ctx, colors.featherDark, colors.ink, 3.5);
-    for (const [fromY, toX, toY] of [[-6, -46, 3], [3, -38, 14], [11, -24, 21]]) {
-      line(ctx, [[0, fromY], [toX, toY]], colors.featherLight, 3);
-    }
-    ctx.restore();
-  }
-
-  function head(ctx, [x, y], neck, pose) {
-    limb(ctx, [neck, [neck[0] + 18, (neck[1] + y) / 2], [x - 5, y + 6]], '#d98f72', 22);
-    for (const [dx, dy] of [[-16, 22], [-9, 28], [-18, 33]]) oval(ctx, x + dx, y + dy, 5, 5, colors.wattle);
-    oval(ctx, x, y, 23, 22, '#e6a584', colors.ink, 3.5);
-    const gape = pose.open;
-    poly(ctx, [[x + 17, y + 3], [x + 40, y + 7 + gape], [x + 15, y + 13]], '#e08a17', colors.ink, 2.5);
-    poly(ctx, [[x + 16, y - 9], [x + 45, y + 1 - gape * 0.4], [x + 17, y + 6]], colors.beak, colors.ink, 2.5);
-    // Pial merah dan jambul daging yang bergoyang mengikuti lari.
-    const swing = pose.swing * 6;
-    ctx.beginPath(); ctx.moveTo(x + 12, y + 10);
-    ctx.bezierCurveTo(x + 30 + swing, y + 20, x + 22 + swing, y + 45, x + 9 + swing, y + 36);
-    ctx.bezierCurveTo(x + 2 + swing, y + 28, x + 7, y + 18, x + 5, y + 13); paint(ctx, colors.wattle, colors.ink, 2.5);
-    ctx.beginPath(); ctx.moveTo(x + 15, y - 13); ctx.quadraticCurveTo(x + 36, y - 17, x + 36 + swing * 0.5, y + 10);
-    ctx.quadraticCurveTo(x + 26, y - 5, x + 12, y - 6); paint(ctx, colors.wattle, colors.ink, 2);
-    if (pose.dizzy) {
-      line(ctx, [[x + 1, y - 13], [x + 15, y + 1]], colors.ink, 4);
-      line(ctx, [[x + 15, y - 13], [x + 1, y + 1]], colors.ink, 4);
-    } else {
-      oval(ctx, x + 6, y - 6, 10, 11, '#ffffff', colors.ink, 2.5); oval(ctx, x + 9, y - 5, 4.5, 5.5, colors.ink);
-      oval(ctx, x + 11, y - 8, 1.8, 1.8, '#ffffff');
-      line(ctx, pose.happy ? [[x - 5, y - 20], [x + 14, y - 22]] : [[x - 6, y - 17], [x + 13, y - 24]], colors.ink, 4);
-    }
-  }
-
-  // x,y = titik di antara kedua kaki pada tanah. pose: stride, time, air, duck, flap, tilt, dizzy, happy, scared.
-  function draw(ctx, x, y, pose, scale = 1) {
-    const shape = pose.duck ? DUCK : RUN;
-    const cycle = pose.stride * Math.PI;
-    const swing = pose.air ? 0.2 : Math.sin(cycle);
-    const bounce = pose.air || pose.duck ? 0 : -Math.abs(Math.cos(cycle)) * 6;
-    const flapping = pose.air || pose.happy || pose.flap > 0;
-    const wingAngle = flapping ? Math.sin(pose.time * 27) * 0.85 + 0.25 : Math.sin(cycle * 2) * 0.16 - 0.08;
-    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
-    ctx.rotate(pose.tilt || 0);
-    const hip = pose.duck ? -22 : -32 + bounce;
-    if (pose.air) leg(ctx, -16, hip, -0.9, 0.5, false);
-    else leg(ctx, -16, hip, -swing, Math.max(0, -Math.cos(cycle)), pose.duck);
-    ctx.translate(0, bounce); tail(ctx, shape.tail, Math.sin(pose.time * 9) * 0.05); ctx.translate(0, -bounce);
-    if (pose.air) leg(ctx, 12, hip, -0.3, 0.8, false);
-    else leg(ctx, 12, hip, swing, Math.max(0, Math.cos(cycle)), pose.duck);
-    ctx.translate(0, bounce); body(ctx, shape.body);
-    head(ctx, shape.head, shape.neck, {
-      swing: Math.sin(cycle * 2), open: pose.scared || pose.dizzy || pose.happy ? 8 : 2 + Math.abs(swing) * 3,
-      dizzy: pose.dizzy, happy: pose.happy,
+    // Legs swing with the stride and lift on steps.
+    var hipY = -34;
+    var footL = -8 + legSwing * 16;
+    var footR = 8 - legSwing * 16;
+    var liftL = Math.max(0, Math.sin(stride)) * 8 + lift;
+    var liftR = Math.max(0, -Math.sin(stride)) * 8 + lift;
+    sh.limb(ctx, -6, hipY, footL, -liftL, 7, '#e8821e');
+    sh.limb(ctx, 6, hipY, footR, -liftR, 7, '#e8821e');
+    // Three-toed feet.
+    ctx.strokeStyle = '#e8821e'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    [[footL, -liftL], [footR, -liftR]].forEach(function (ft) {
+      ctx.beginPath();
+      ctx.moveTo(ft[0], ft[1]); ctx.lineTo(ft[0] - 7, ft[1] + 2);
+      ctx.moveTo(ft[0], ft[1]); ctx.lineTo(ft[0], ft[1] + 4);
+      ctx.moveTo(ft[0], ft[1]); ctx.lineTo(ft[0] + 7, ft[1] + 2);
+      ctx.stroke();
     });
-    wing(ctx, shape.body, wingAngle);
-    if (pose.scared && !pose.dizzy) {
-      for (const [dx, dy] of [[24, -168], [4, -156]]) {
-        oval(ctx, shape.head[0] - 56 + dx, shape.head[1] + 124 + dy + Math.sin(pose.time * 12 + dx) * 4, 5, 8, '#9fe3ff', colors.ink, 2, 0.5);
+
+    // Body: a shaded oval with scalloped feather arcs.
+    var bodyGrad = ctx.createLinearGradient(0, -90, 0, -10);
+    bodyGrad.addColorStop(0, '#8a5a30');
+    bodyGrad.addColorStop(0.6, '#6b4423');
+    bodyGrad.addColorStop(1, '#54341a');
+    ctx.fillStyle = bodyGrad;
+    sh.oval(ctx, 0, -48, 34, 42); sh.paint(ctx);
+    ctx.strokeStyle = 'rgba(243,227,192,0.5)';
+    ctx.lineWidth = 2;
+    for (var r = 0; r < 3; r++) {
+      for (var col = -1; col <= 1; col++) {
+        ctx.beginPath();
+        ctx.arc(col * 16, -62 + r * 16, 9, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
       }
     }
+    ctx.fillStyle = 'rgba(243,227,192,0.35)';
+    sh.oval(ctx, 0, -28, 22, 16); sh.paint(ctx);
+
+    // Wing: flaps fast in the air, when happy, or after a flap trigger.
+    var flapping = airborne || pose.happy || flapT > 0;
+    var wingA = flapping ? Math.sin(time * 18) * 0.9 - 0.4 : Math.sin(stride) * 0.15 - 0.2;
+    ctx.save();
+    ctx.translate(4, -52);
+    ctx.rotate(wingA);
+    ctx.fillStyle = '#54341a';
+    sh.oval(ctx, -12, 0, 20, 11, -0.4); sh.paint(ctx, '#54341a', '#3a2417', 2);
+    ctx.fillStyle = '#7d5230';
+    sh.oval(ctx, -14, -2, 13, 7, -0.4); sh.paint(ctx);
+    ctx.restore();
+
+    // A little tuft of head feathers on top of the body, before the head.
+    ctx.strokeStyle = '#54341a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -86); ctx.lineTo(-10, -96);
+    ctx.moveTo(0, -88); ctx.lineTo(0, -99);
+    ctx.moveTo(4, -86); ctx.lineTo(10, -96);
+    ctx.stroke();
+    // Head and neck, high when upright, low when ducking.
+    var headX = ducking ? 26 : 14;
+    var headY = ducking ? -66 : -96;
+    ctx.fillStyle = '#6b4423';
+    sh.oval(ctx, (headX + 2) / 2, (headY - 52) / 2 + 4, 8, 26, 0.35); sh.paint(ctx);
+    // Wattle: a wobbling red drop under the beak.
+    var wob = Math.sin(time * 6) * 2;
+    ctx.fillStyle = '#d92b2b';
+    sh.oval(ctx, headX + 8 + wob, headY + 12, 5, 9); sh.paint(ctx);
+    // Comb on top.
+    ctx.fillStyle = '#d92b2b';
+    sh.oval(ctx, headX - 2, headY - 14, 4, 6); sh.paint(ctx);
+    sh.oval(ctx, headX + 4, headY - 15, 4, 6); sh.paint(ctx);
+    // Head.
+    ctx.fillStyle = '#8a5a30';
+    sh.oval(ctx, headX, headY, 13, 12); sh.paint(ctx, '#8a5a30', '#54341a', 2);
+    // Beak: opens when scared, dizzy or happy.
+    var open = (pose.scared || pose.dizzy || pose.happy) ? 7 : 2;
+    ctx.fillStyle = '#f2a007';
+    sh.poly(ctx, [[headX + 10, headY - 3], [headX + 26, headY + 1], [headX + 10, headY + 3]]);
+    sh.paint(ctx, '#f2a007', '#c77f00', 1.5);
+    ctx.fillStyle = '#e8821e';
+    sh.poly(ctx, [[headX + 10, headY + 3], [headX + 24, headY + 3 + open], [headX + 10, headY + 6]]);
+    sh.paint(ctx);
+    // Eyes: X eyes when dizzy, wide dots otherwise.
     if (pose.dizzy) {
-      for (let i = 0; i < 3; i++) {
-        const a = pose.time * 4 + (i * Math.PI * 2) / 3;
-        star(ctx, shape.head[0] + Math.cos(a) * 40, shape.head[1] - 34 + Math.sin(a) * 10, 11, colors.gold, a);
+      ctx.strokeStyle = '#2b1a10'; ctx.lineWidth = 2.5;
+      var ex = headX + 2, ey = headY - 3;
+      ctx.beginPath();
+      ctx.moveTo(ex - 4, ey - 4); ctx.lineTo(ex + 4, ey + 4);
+      ctx.moveTo(ex + 4, ey - 4); ctx.lineTo(ex - 4, ey + 4);
+      ctx.stroke();
+      // Circling stars overhead.
+      for (var st = 0; st < 3; st++) {
+        var sa = time * 2.4 + st * (Math.PI * 2 / 3);
+        var sx2 = headX + Math.cos(sa) * 22;
+        var sy2 = headY - 22 + Math.sin(sa) * 6;
+        ctx.fillStyle = '#ffd94d';
+        sh.star(ctx, sx2, sy2, 6, 2.6, 5); sh.paint(ctx);
       }
+    } else {
+      ctx.fillStyle = '#fff';
+      sh.oval(ctx, headX + 3, headY - 4, 4.5, 5); sh.paint(ctx);
+      ctx.fillStyle = '#1d120a';
+      sh.oval(ctx, headX + 4.5, headY - 4, 2.2, 2.6); sh.paint(ctx);
+    }
+    // Sweat drops when scared.
+    if (pose.scared) {
+      ctx.fillStyle = '#9fd8ff';
+      sh.oval(ctx, headX - 12, headY - 18, 3.5, 5); sh.paint(ctx);
+      sh.oval(ctx, headX + 14, headY - 22, 3, 4.5); sh.paint(ctx);
     }
     ctx.restore();
   }
 
-  return { draw };
+  NS.draw.turkey = { draw: draw };
 })();
